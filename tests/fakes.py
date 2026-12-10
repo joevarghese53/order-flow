@@ -1,6 +1,8 @@
 """In-memory stand-ins for DynamoDB, SQS and SNS with the same semantics the real code relies on."""
 
 import copy
+import time
+from collections.abc import Callable
 from dataclasses import dataclass, field
 
 from orders.models import Order, OrderStatus, ReserveOutcome
@@ -12,11 +14,18 @@ class FakeOrderRepo:
     idempotency: dict[str, dict] = field(default_factory=dict)
     inventory: dict[tuple[str, str], int] = field(default_factory=dict)
     reserve_log: list[tuple[str, str]] = field(default_factory=list)  # (order_id, warehouse) per attempt
+    clock: Callable[[], float] = time.time  # seconds; tests replace it to move time forward
 
     def create_order(self, idempotency_key, request_hash, order, ttl_seconds):
-        if idempotency_key in self.idempotency:
-            return False, dict(self.idempotency[idempotency_key])
-        self.idempotency[idempotency_key] = {"order_id": order.order_id, "request_hash": request_hash}
+        now = self.clock()
+        existing = self.idempotency.get(idempotency_key)
+        if existing and existing["expires_at"] >= now:
+            return False, {"order_id": existing["order_id"], "request_hash": existing["request_hash"]}
+        self.idempotency[idempotency_key] = {
+            "order_id": order.order_id,
+            "request_hash": request_hash,
+            "expires_at": now + ttl_seconds,
+        }
         self.orders[order.order_id] = copy.deepcopy(order)
         return True, None
 

@@ -35,6 +35,27 @@ def test_new_order_is_stored_enqueued_and_accepted():
     assert queue.sent == ["order-1"]
 
 
+def test_key_stays_reserved_until_it_expires():
+    now = [1_000.0]
+    placer, repo, _ = make_placer(FakeOrderRepo(clock=lambda: now[0]))
+    first = placer.place(body(), "key-1")
+    now[0] += 24 * 3600 - 1  # one second before the 24-hour window ends
+    second = placer.place(body(), "key-1")
+    assert second.body["order_id"] == first.body["order_id"]
+    assert len(repo.orders) == 1
+
+
+def test_key_can_be_reused_once_it_has_expired():
+    now = [1_000.0]
+    placer, repo, _ = make_placer(FakeOrderRepo(clock=lambda: now[0]))
+    first = placer.place(body(), "key-1")
+    now[0] += 24 * 3600 + 1  # past the 24-hour window
+    second = placer.place(body(), "key-1")
+    assert second.status_code == 202
+    assert second.body["order_id"] != first.body["order_id"]
+    assert len(repo.orders) == 2
+
+
 def test_same_idempotency_key_and_body_returns_same_order_without_duplicating():
     placer, repo, queue = make_placer()
     first = placer.place(body(), "key-1")

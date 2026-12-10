@@ -49,14 +49,15 @@ class DynamoOrderRepository:
     ) -> tuple[bool, dict | None]:
         """Store the order and its idempotency record atomically.
 
-        Returns (True, None) when created. If the key was already used, returns
-        (False, existing_record) and writes nothing.
+        Returns (True, None) when created. If the key is in use and not expired, returns
+        (False, existing_record) and writes nothing. An expired record is overwritten.
         """
+        now = int(time.time())
         record = {
             "pk": idempotency_pk(idempotency_key),
             "order_id": order.order_id,
             "request_hash": request_hash,
-            "ttl": int(time.time()) + ttl_seconds,
+            "ttl": now + ttl_seconds,
         }
         order_item = {"pk": order_pk(order.order_id), **order.to_dict()}
         try:
@@ -66,7 +67,11 @@ class DynamoOrderRepository:
                         "Put": {
                             "TableName": self._orders,
                             "Item": _to_av(record),
-                            "ConditionExpression": "attribute_not_exists(pk)",
+                            # Reusable if absent or expired. DynamoDB deletes expired items
+                            # lazily, so the expiry is checked here, not left to TTL deletion.
+                            "ConditionExpression": "attribute_not_exists(pk) OR #ttl < :now",
+                            "ExpressionAttributeNames": {"#ttl": "ttl"},
+                            "ExpressionAttributeValues": _to_av({":now": now}),
                         }
                     },
                     {
