@@ -96,5 +96,7 @@ def test_create_order_writes_idempotency_and_order_in_one_transaction():
     assert (created, record) == (True, None)
     puts = client.transact_calls[0]
     assert [p["Put"]["Item"]["pk"] for p in puts] == [{"S": "IDEM#k"}, {"S": "ORDER#o1"}]
-    assert all(p["Put"]["ConditionExpression"] == "attribute_not_exists(pk)" for p in puts)
+    idem_put, order_put = puts
+    assert idem_put["Put"]["ConditionExpression"] == "attribute_not_exists(pk) OR #ttl < :now"
+    assert order_put["Put"]["ConditionExpression"] == "attribute_not_exists(pk)"
     assert OrderStatus.PENDING.value == puts[1]["Put"]["Item"]["status"]["S"]
