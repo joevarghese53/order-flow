@@ -2,15 +2,13 @@
 
 The API throttles at 20 requests/s, so the default rate stays below that.
 
-Usage (from the project folder, with the Zscaler bundle in place):
-  SSL_CERT_FILE="$HOME/aws-ca-bundle.pem" python3 scripts/load_test.py --api <ApiUrl> --orders 100 --rate 10
+Usage (from the project folder):
+  python3 scripts/load_test.py --api <ApiUrl> --orders 100 --rate 10
 """
 
 import argparse
 import json
-import os
 import random
-import ssl
 import time
 import urllib.error
 import urllib.request
@@ -23,18 +21,6 @@ SKUS = ["MUG-001", "LAMP-002", "BAG-003"]
 REGIONS = ["NORTH", "EAST", "SOUTH", "WEST"]
 
 
-def make_ssl_context() -> ssl.SSLContext:
-    # Certificate checks stay on. Only the strict X.509 flag is relaxed, because
-    # the Zscaler root certificate lacks a key-usage extension that Python's
-    # OpenSSL rejects. AWS CLI accepts the same certificate.
-    context = ssl.create_default_context(cafile=os.environ.get("SSL_CERT_FILE"))
-    context.verify_flags &= ~ssl.VERIFY_X509_STRICT
-    return context
-
-
-SSL_CONTEXT = make_ssl_context()
-
-
 def post_order(api: str, key: str, body: dict) -> tuple[int, float]:
     request = urllib.request.Request(
         f"{api}/orders",
@@ -44,7 +30,7 @@ def post_order(api: str, key: str, body: dict) -> tuple[int, float]:
     )
     started = time.perf_counter()
     try:
-        with urllib.request.urlopen(request, timeout=30, context=SSL_CONTEXT) as response:
+        with urllib.request.urlopen(request, timeout=30) as response:
             status = response.status
             response.read()
     except urllib.error.HTTPError as err:
